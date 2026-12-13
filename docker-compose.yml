@@ -1,0 +1,23 @@
+services:
+  linkedin-mcp:
+    build: .
+    image: linkedin-mcp:latest
+    container_name: linkedin-mcp
+    restart: unless-stopped
+    ports:
+      # Loopback-bind: direct external access is forbidden; traffic must go
+      # through the TLS reverse proxy (see deploy/ for Caddy and nginx configs).
+      - "127.0.0.1:8000:8080"
+    environment:
+      ADDR: 0.0.0.0:8080
+      # Compose automatically substitutes these from the .env file in this
+      # directory (same format as .env.example).
+      LINKEDIN_ACCESS_TOKEN: ${LINKEDIN_ACCESS_TOKEN:-}
+      LINKEDIN_SESSION_COOKIE: ${LINKEDIN_SESSION_COOKIE:-}
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+      LINKEDIN_VERSION: ${LINKEDIN_VERSION:-202501}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

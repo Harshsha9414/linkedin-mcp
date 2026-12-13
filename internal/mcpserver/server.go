@@ -1,0 +1,222 @@
+// Package mcpserver wires the LinkedIn clients into MCP tools.
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"linkedinmcp/internal/config"
+	"linkedinmcp/internal/linkedin/official"
+	"linkedinmcp/internal/ratelimit"
+	"linkedinmcp/internal/linkedin/voyager"
+)
+
+// Deps bundles the clients used by tool handlers.
+type Deps struct {
+	Cfg      *config.Config
+	Official *official.Client
+	Voyager  *voyager.Client
+	RL       *ratelimit.Limiter
+}
+
+// NewServer builds the MCP server with all LinkedIn tools registered.
+func NewServer(d *Deps) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "linkedin-mcp", Version: "0.1.0"}, nil)
+	registerDiagnostics(s, d)
+	registerPosts(s, d)
+	registerProfile(s, d)
+	registerSocial(s, d)
+	return s
+}
+
+// text returns a plain-text tool result.
+func text(s string) (*mcp.CallToolResult, any, error) {
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: s}},
+	}, nil, nil
+}
+
+// jsonOut marshals v and returns it as a tool result.
+func jsonOut(v any) (*mcp.CallToolResult, any, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return text(string(b))
+}
+
+// jsonUnmarshalStr parses a JSON string into a generic value.
+func jsonUnmarshalStr(s string, v any) error {
+	return json.Unmarshal([]byte(s), v)
+}
+
+// str dereferences an optional string pointer to "".
+func str(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// derefInt dereferences an optional int pointer to 0.
+func derefInt(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func derefBool(p *bool) bool {
+	return p != nil && *p
+}
+
+// registerDiagnostics adds credential-checking tools.
+func registerDiagnostics(s *mcp.Server, d *Deps) {
+	type in struct{}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "check_auth_status",
+		Description: "Check whether both LinkedIn credentials are valid. Reports which capabilities are available (official API for posting; Voyager session for profile editing and social actions) and identifies errors, e.g. an expired token or cookie.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ in) (*mcp.CallToolResult, any, error) {
+		out := map[string]any{}
+
+		if d.Cfg.AccessToken == "" {
+			out["official_api"] = map[string]any{"ok": false, "error": "LINKEDIN_ACCESS_TOKEN not configured — posting/upload tools unavailable"}
+		} else if m, err := d.Official.GetMe(ctx); err != nil {
+			out["official_api"] = map[string]any{"ok": false, "error": err.Error()}
+		} else {
+			out["official_api"] = map[string]any{
+				"ok":         true,
+				"name":       m.Name,
+				"member_urn": m.MemberURN(),
+				"note":       "create_post / delete_post / get_my_posts / upload_image / get_post_comments available",
+			}
+		}
+
+		if d.Cfg.SessionCookie == "" {
+			out["voyager_session"] = map[string]any{"ok": false, "error": "LINKEDIN_SESSION_COOKIE not configured — profile editing and social tools unavailable"}
+		} else if pid, pub, err := d.Voyager.SessionInfo(ctx); err != nil {
+			out["voyager_session"] = map[string]any{"ok": false, "error": err.Error()}
+		} else {
+			out["voyager_session"] = map[string]any{
+				"ok":            true,
+				"profile_id":    pid,
+				"public_id":     pub,
+				"note":          "profile editing, comments, reactions, invites, feed tools available",
+			}
+		}
+		return jsonOut(out)
+	})
+}
+
+// registerPosts adds official-API posting tools.
+func registerPosts(s *mcp.Server, d *Deps) {
+	type createIn struct {
+		Text       string  `json:"text" jsonschema:"The full text of the post. LinkedIn auto-detects URLs and renders link previews."`
+		ImageURN   *string `json:"image_urn,omitempty" jsonschema:"Optional image URN from the upload_image tool, to attach an image."`
+		Visibility *string `json:"visibility,omitempty" jsonschema:"\"PUBLIC\" (default) or \"CONNECTIONS\" (followers-only)."`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "create_post",
+		Description: "Create (publish) a post on the authenticated member's LinkedIn feed, optionally with an attached image.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, any, error) {
+		m, err := d.Official.GetMe(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("cannot resolve identity (check LINKEDIN_ACCESS_TOKEN): %w", err)
+		}
+		if err := d.RL.Wait(ctx, "post"); err != nil {
+			return nil, nil, err
+		}
+		urn, err := d.Official.CreatePost(ctx, m.MemberURN(), in.Text, str(in.ImageURN), str(in.Visibility))
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(map[string]any{"post_urn": urn, "status": "published"})
+	})
+
+	type urnIn struct {
+		PostURN string `json:"post_urn" jsonschema:"The URN of the post, e.g. urn:li:share:123456789 or urn:li:ugcPost:123456789."`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "delete_post",
+		Description: "Delete one of the member's own posts by URN.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in urnIn) (*mcp.CallToolResult, any, error) {
+		if err := d.RL.Wait(ctx, "post"); err != nil {
+			return nil, nil, err
+		}
+		if err := d.Official.DeletePost(ctx, in.PostURN); err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(map[string]any{"deleted": in.PostURN})
+	})
+
+	type countIn struct {
+		Count *int `json:"count,omitempty" jsonschema:"Max number of posts to return (default 20, max 100)."`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_my_posts",
+		Description: "List the member's own recent posts, newest first, with their URNs (needed for delete/edit operations).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in countIn) (*mcp.CallToolResult, any, error) {
+		m, err := d.Official.GetMe(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := d.RL.Wait(ctx, "official"); err != nil {
+			return nil, nil, err
+		}
+		posts, err := d.Official.GetPosts(ctx, m.MemberURN(), derefInt(in.Count))
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(map[string]any{"posts": posts})
+	})
+
+	type commentsIn struct {
+		PostURN string `json:"post_urn" jsonschema:"The URN of the post."`
+		Count   *int   `json:"count,omitempty" jsonschema:"Max number of comments (default 20)."`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_post_comments",
+		Description: "Fetch comments on one of the member's posts.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in commentsIn) (*mcp.CallToolResult, any, error) {
+		if err := d.RL.Wait(ctx, "official"); err != nil {
+			return nil, nil, err
+		}
+		out, err := d.Official.GetPostComments(ctx, in.PostURN, derefInt(in.Count))
+		if err != nil {
+			return nil, nil, err
+		}
+		return text(out)
+	})
+
+	type uploadIn struct {
+		FilePath *string `json:"file_path,omitempty" jsonschema:"Local path of the image file (png/jpeg)."`
+		ImageURL *string `json:"image_url,omitempty" jsonschema:"OR an http(s) URL of the image. Provide exactly one of file_path / image_url."`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "upload_image",
+		Description: "Upload an image (local file or URL) to LinkedIn and return its image URN, which create_post accepts as image_urn.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in uploadIn) (*mcp.CallToolResult, any, error) {
+		src := str(in.ImageURL)
+		if src == "" {
+			src = str(in.FilePath)
+		}
+		if src == "" {
+			return nil, nil, fmt.Errorf("provide image_url or file_path")
+		}
+		m, err := d.Official.GetMe(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := d.RL.Wait(ctx, "official"); err != nil {
+			return nil, nil, err
+		}
+		urn, err := d.Official.UploadImage(ctx, m.MemberURN(), src)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(map[string]any{"image_urn": urn})
+	})
+}

@@ -1,0 +1,5 @@
+# real credentials — never commit
+.env
+
+# build output
+linkedin-mcp

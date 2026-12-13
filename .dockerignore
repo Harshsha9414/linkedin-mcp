@@ -1,0 +1,7 @@
+# Keep secrets and local junk out of the build context/image layers.
+.env
+.env.*
+!.env.example
+linkedin-mcp
+*.log
+.git

@@ -1,0 +1,12 @@
+# Caddy reverse proxy for linkedin-mcp — easiest option, automatic HTTPS.
+# Install caddy on the server, drop this file at /etc/caddy/Caddyfile and
+# replace linkedin.example.com with your DNS-recorded subdomain.
+#
+# Caddy obtains/renews TLS certificates from Let's Encrypt automatically.
+
+linkedin.example.com {
+	# flush_interval -1 disables response buffering so MCP streaming works.
+	reverse_proxy 127.0.0.1:8000 {
+		flush_interval -1
+	}
+}
