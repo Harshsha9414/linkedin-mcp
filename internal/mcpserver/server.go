@@ -152,6 +152,25 @@ func registerPosts(s *mcp.Server, d *Deps) {
 		return jsonOut(map[string]any{"deleted": in.PostURN})
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "edit_post",
+		Description: "Edit the text of one of the member's own published posts (via the session API, since the official API can't edit post text). Find post URNs with get_my_posts.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+		PostURN string `json:"post_urn" jsonschema:"URN of the post to edit."`
+		Text    string `json:"text" jsonschema:"New full text of the post (replaces existing text)."`
+	}) (*mcp.CallToolResult, any, error) {
+		if d.Cfg.SessionCookie == "" {
+			return nil, nil, fmt.Errorf("edit_post requires LINKEDIN_SESSION_COOKIE (official API cannot edit posts)")
+		}
+		if err := d.RL.Wait(ctx, "post"); err != nil {
+			return nil, nil, err
+		}
+		if err := d.Voyager.EditPost(ctx, in.PostURN, in.Text); err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(map[string]any{"edited": in.PostURN})
+	})
+
 	type countIn struct {
 		Count *int `json:"count,omitempty" jsonschema:"Max number of posts to return (default 20, max 100)."`
 	}
@@ -187,6 +206,9 @@ func registerPosts(s *mcp.Server, d *Deps) {
 		out, err := d.Official.GetPostComments(ctx, in.PostURN, derefInt(in.Count))
 		if err != nil {
 			return nil, nil, err
+		}
+		if clean := voyager.ParseCommentsJSON([]byte(out)); clean != nil {
+			return jsonOut(clean)
 		}
 		return text(out)
 	})

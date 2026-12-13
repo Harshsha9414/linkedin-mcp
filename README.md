@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-purple)](https://modelcontextprotocol.io)
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI agent **full control of a LinkedIn account** — posting, image uploads, profile editing (experience, education, projects, certifications, skills, headline, about), comments, reactions, connection invites and feed reading.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI agent **full control of a LinkedIn account** — posting, image uploads, post editing, profile editing (experience, education, projects, certifications, skills, headline, about), comments, reactions, connection invites, feed reading, post analytics and notifications.
 
 Single Go binary. Streamable HTTP transport. Stateless. No database.
 
@@ -38,7 +38,7 @@ LinkedIn's official self-serve API can read your profile and publish posts, but 
 | Developer-panel OAuth token | `LINKEDIN_ACCESS_TOKEN` | `create_post`, `delete_post`, `get_my_posts`, `get_post_comments`, `upload_image` | Fully sanctioned |
 | Browser `li_at` session cookie | `LINKEDIN_SESSION_COOKIE` | profile editing, comments, reactions, invites, feed | Internal API — gray area |
 
-## Tools (28)
+## Tools (31)
 
 **Diagnostics**
 - `check_auth_status` — validates both credentials, reports capabilities and expiry
@@ -46,18 +46,22 @@ LinkedIn's official self-serve API can read your profile and publish posts, but 
 **Posts & media** *(official API)*
 - `create_post` — publish a post, optionally with an attached image
 - `delete_post`, `get_my_posts`, `get_post_comments`
+- `edit_post` — real text editing of published posts *(via session API; the official API cannot edit posts)*
 - `upload_image` — local file or URL → returns an `image_urn` for `create_post`
 
 **Profile** *(session; sections: experience, education, project, certification, skill)*
-- `get_my_profile`, `update_headline`, `update_about`
+- `get_my_profile` — returned as **clean structured JSON** (name, headline, about, location, experience, education, projects, certifications, skills — each entry with its URN)
+- `update_headline`, `update_about`
 - `add_experience`, `update_experience`, `add_education`, `update_education`
 - `add_project`, `update_project`, `add_certification`, `update_certification`
 - `add_skill`, `delete_profile_item`
 
-**Social** *(session)*
+**Social & insights** *(session)*
 - `add_comment`, `get_comments`, `react_to_post`, `undo_reaction`
 - `send_connection_invite`, `list_pending_invites`, `accept_invite`
-- `get_my_feed`
+- `get_my_feed` — clean JSON: post URNs, authors, text, timestamps
+- `get_post_stats` — reactions / comments / impressions per post
+- `get_notifications` — recent comments, reactions and mentions as clean JSON (great for "reply to my comments" workflows)
 
 **Advanced**
 - `voyager_request` — arbitrary authenticated probe of LinkedIn's internal API; use to debug or extend coverage of undocumented endpoints

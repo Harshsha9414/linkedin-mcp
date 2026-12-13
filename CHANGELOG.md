@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — 2026-12-13
+
+- **Clean tool outputs**: `get_my_profile`, `get_my_feed`, comments tools now return parsed, structured JSON instead of raw normalized blobs (raw payload is surfaced automatically if parsing misses the current schema)
+- **New tools** (31 total):
+  - `edit_post` — real text editing of published posts via the session API
+  - `get_post_stats` — engagement counters (reactions, comments, impressions where exposed)
+  - `get_notifications` — recent comments/reactions/mentions as clean JSON
+
 ## 0.1.0 — 2026-12-13
 
 Initial release.

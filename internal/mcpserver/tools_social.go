@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"linkedinmcp/internal/linkedin/voyager"
 )
 
 // registerSocial adds social-action tools (Voyager cookie session).
@@ -37,6 +39,9 @@ func registerSocial(s *mcp.Server, d *Deps) {
 		out, err := d.Voyager.GetComments(ctx, in.ActionURN, derefInt(in.Count))
 		if err != nil {
 			return nil, nil, err
+		}
+		if clean := voyager.ParseCommentsJSON([]byte(out)); clean != nil {
+			return jsonOut(clean)
 		}
 		return text(out)
 	})
@@ -121,7 +126,7 @@ func registerSocial(s *mcp.Server, d *Deps) {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_my_feed",
-		Description: "Fetch recent updates from the member's home feed (raw normalized JSON).",
+		Description: "Fetch recent updates from the member's home feed as clean JSON: post URNs, authors, text, timestamps.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
 		Count *int `json:"count,omitempty" jsonschema:"Max updates (default 10, max 50)."`
 	}) (*mcp.CallToolResult, any, error) {
@@ -131,6 +136,44 @@ func registerSocial(s *mcp.Server, d *Deps) {
 		out, err := d.Voyager.GetFeed(ctx, derefInt(in.Count))
 		if err != nil {
 			return nil, nil, err
+		}
+		if clean := voyager.ParseFeedJSON([]byte(out)); clean != nil {
+			return jsonOut(clean)
+		}
+		return text(out)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_post_stats",
+		Description: "Get engagement stats for a post: reactions, comments, impressions (where LinkedIn exposes them).",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+		PostURN string `json:"post_urn" jsonschema:"Post URN (urn:li:ugcPost:... / urn:li:share:... / urn:li:activity:...)."`
+	}) (*mcp.CallToolResult, any, error) {
+		if err := d.RL.Wait(ctx, "social"); err != nil {
+			return nil, nil, err
+		}
+		out, err := d.Voyager.GetPostStats(ctx, in.PostURN)
+		if err != nil {
+			return nil, nil, err
+		}
+		return text(out)
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_notifications",
+		Description: "Fetch recent notifications (comments on your posts, reactions, mentions) as clean JSON. Great starting point for 'reply to my comments' workflows — pair with add_comment using the referenced post URNs.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+		Count *int `json:"count,omitempty" jsonschema:"Max notifications (default 20, max 50)."`
+	}) (*mcp.CallToolResult, any, error) {
+		if err := d.RL.Wait(ctx, "social"); err != nil {
+			return nil, nil, err
+		}
+		out, err := d.Voyager.GetNotifications(ctx, derefInt(in.Count))
+		if err != nil {
+			return nil, nil, err
+		}
+		if clean := voyager.ParseNotificationsJSON([]byte(out)); clean != nil {
+			return jsonOut(clean)
 		}
 		return text(out)
 	})

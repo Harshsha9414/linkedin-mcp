@@ -12,13 +12,17 @@ import (
 func registerProfile(s *mcp.Server, d *Deps) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_my_profile",
-		Description: "Fetch the authenticated member's full LinkedIn profile (headline, about, experience, education, projects, certifications, skills). Returns LinkedIn's normalized JSON; entry URNs found here are needed for update/delete tools.",
+		Description: "Fetch the authenticated member's full LinkedIn profile — returned as clean structured JSON (name, headline, about, experience, education, projects, certifications, skills). Entry URNs here are needed for update/delete tools.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		out, err := d.Voyager.GetProfile(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		return text(out)
+		clean := voyager.ParseProfileJSON([]byte(out))
+		if clean != nil {
+			return jsonOut(clean)
+		}
+		return text(out) // unparseable schema drift: surface raw for debugging
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
