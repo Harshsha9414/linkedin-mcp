@@ -37,7 +37,19 @@ func registerProfile(s *mcp.Server, d *Deps) {
 		if err := d.Voyager.UpdateHeadline(ctx, in.Headline); err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"updated": "headline", "value": in.Headline})
+		out := map[string]any{"updated": "headline", "value": in.Headline}
+		// Verify by re-reading the profile.
+		if raw, rerr := d.Voyager.GetProfile(ctx); rerr == nil {
+			if p := voyager.ParseProfileJSON([]byte(raw)); p != nil {
+				if h, _ := p["headline"].(string); h == in.Headline {
+					out["verified"] = true
+				} else {
+					out["verified"] = false
+					out["read_back"] = h
+				}
+			}
+		}
+		return jsonOut(out)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -52,7 +64,15 @@ func registerProfile(s *mcp.Server, d *Deps) {
 		if err := d.Voyager.UpdateAbout(ctx, in.About); err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"updated": "about"})
+		out := map[string]any{"updated": "about"}
+		if raw, rerr := d.Voyager.GetProfile(ctx); rerr == nil {
+			if p := voyager.ParseProfileJSON([]byte(raw)); p != nil {
+				if a, _ := p["about"].(string); a == in.About {
+					out["verified"] = true
+				}
+			}
+		}
+		return jsonOut(out)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

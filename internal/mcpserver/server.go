@@ -101,10 +101,11 @@ func registerDiagnostics(s *mcp.Server, d *Deps) {
 			out["voyager_session"] = map[string]any{"ok": false, "error": err.Error()}
 		} else {
 			out["voyager_session"] = map[string]any{
-				"ok":            true,
-				"profile_id":    pid,
-				"public_id":     pub,
-				"note":          "profile editing, comments, reactions, invites, feed tools available",
+				"ok":                 true,
+				"profile_id":         pid,
+				"public_id":          pub,
+				"profile_read_path":  d.Voyager.CachedProfilePath(),
+				"note":               "profile editing, comments, reactions, invites, feed tools available",
 			}
 		}
 		return jsonOut(out)

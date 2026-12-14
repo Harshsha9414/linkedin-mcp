@@ -96,32 +96,64 @@ func (c *Client) GetProfile(ctx context.Context) (string, error) {
 		len(attempts), strings.Join(trace, " | "))
 }
 
+// patchProfileField writes one profile field through whichever write endpoint
+// generation the account is currently served, probing in order and caching
+// the winner (same strategy as GetProfile). The legacy
+// identity/profiles/{plainId}/profileViewUpdates route is dead — it bounces to
+// the guest authwall (999) — so dash-generation routes keyed by the member URN
+// are tried first.
+func (c *Client) patchProfileField(ctx context.Context, field string, value any) error {
+	body := map[string]any{
+		"patch": map[string]any{"$set": map[string]any{field: value}},
+	}
+	mid, _ := c.MemberID(ctx)
+	pid, _ := c.ProfileID(ctx)
+
+	type cand struct{ path, kind string }
+	var candidates []cand
+	if c.profileWriteCache != "" {
+		candidates = append(candidates, cand{c.profileWriteCache, "cached"})
+	}
+	if mid != "" {
+		candidates = append(candidates,
+			cand{"identity/dash/profiles/urn:li:fsd_profile:" + mid, "dash fsd_profile key"},
+			cand{"identity/dash/profiles/urn:li:member:" + mid, "dash member key"},
+		)
+	}
+	if pid != "" {
+		candidates = append(candidates, cand{"identity/profiles/" + pid + "/profileViewUpdates", "legacy plainId profileViewUpdates"})
+	}
+	if mid != "" {
+		candidates = append(candidates, cand{"identity/profiles/" + mid + "/profileViewUpdates", "legacy miniId profileViewUpdates"})
+	}
+
+	var trace []string
+	for _, cd := range candidates {
+		_, err := c.do(ctx, "PATCH", cd.path, body)
+		if err == nil {
+			c.profileWriteCache = cd.path
+			return nil
+		}
+		msg := err.Error()
+		if len(msg) > 110 {
+			msg = msg[:110]
+		}
+		trace = append(trace, cd.kind+": "+msg)
+		if len(trace) > 6 {
+			trace = trace[len(trace)-6:]
+		}
+	}
+	return fmt.Errorf("profile write (%s) failed after %d attempts; recent: %s", field, len(candidates), strings.Join(trace, " | "))
+}
+
 // UpdateHeadline sets the profile headline.
 func (c *Client) UpdateHeadline(ctx context.Context, headline string) error {
-	pid, err := c.ProfileID(ctx)
-	if err != nil {
-		return err
-	}
-	body := map[string]any{
-		"patch": map[string]any{"$set": map[string]any{"headline": headline}},
-	}
-	_, err = c.do(ctx, "PATCH",
-		fmt.Sprintf("identity/profiles/%s/profileViewUpdates", pid), body)
-	return err
+	return c.patchProfileField(ctx, "headline", headline)
 }
 
 // UpdateAbout sets the "About" summary section.
 func (c *Client) UpdateAbout(ctx context.Context, about string) error {
-	pid, err := c.ProfileID(ctx)
-	if err != nil {
-		return err
-	}
-	body := map[string]any{
-		"patch": map[string]any{"$set": map[string]any{"summary": about}},
-	}
-	_, err = c.do(ctx, "PATCH",
-		fmt.Sprintf("identity/profiles/%s/profileViewUpdates", pid), body)
-	return err
+	return c.patchProfileField(ctx, "summary", about)
 }
 
 // Experience is one experience entry.

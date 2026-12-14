@@ -40,7 +40,8 @@ type Client struct {
 	publicID         string // public identifier / vanity slug
 	memberID         string // miniProfile entity id (ACoAA...), for dash queries
 	memberURN        string
-	profilePathCache string // last known-good profile read path (probed)
+	profilePathCache  string // last known-good profile READ path (probed)
+	profileWriteCache string // last known-good profile WRITE path (probed)
 }
 
 // New creates a Voyager client for the given li_at cookie value.
@@ -244,6 +245,9 @@ func (c *Client) MemberID(ctx context.Context) (string, error) {
 	}
 	return c.memberID, nil
 }
+
+// CachedProfilePath returns the pinned working profile READ path, if known.
+func (c *Client) CachedProfilePath() string { return c.profilePathCache }
 
 // SessionInfo reports current session details without erroring on stale state.
 func (c *Client) SessionInfo(ctx context.Context) (profileID, publicID string, err error) {
