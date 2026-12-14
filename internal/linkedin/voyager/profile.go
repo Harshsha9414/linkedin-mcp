@@ -29,32 +29,71 @@ func dates(year, month int) map[string]any {
 	return m
 }
 
-// GetProfile fetches the viewer's own full profile. Tries the modern dash
-// endpoint first, then the legacy profileView endpoint; returns the raw
-// normalized JSON of whichever responds.
+// decorationVersions are ProfileView schema suffixes to probe. LinkedIn bumps
+// the suffix when the schema changes; stale versions answer 400 while
+// completely unknown paths bounce to the guest authwall (HTTP 999).
+var decorationVersions = []int{96, 105, 15, 23, 33, 42, 46, 59, 66, 76, 82, 120, 130}
+
+// GetProfile fetches the viewer's own full profile. Because these
+// undocumented endpoints drift, several strategies are probed in order and the
+// winner is cached for subsequent calls:
+//
+//  1. the cached path from a previous successful call
+//  2. legacy identity/profiles/{slug}/profileView with version probing
+//  3. dash finder: identity/dash/profiles?q=memberIdentity (slug / member URN)
+//  4. dash GET-by-key with FullProfileWithEntities decoration probing
+//
+// On total failure the error lists which endpoints answered what, so the
+// working decoration can be pinned from the agent's report.
 func (c *Client) GetProfile(ctx context.Context) (string, error) {
 	pub, err := c.PublicID(ctx)
 	if err != nil {
 		return "", err
 	}
-	candidates := []string{
-		fmt.Sprintf("identity/dash/profiles?q=memberIdentity&memberIdentity=%s", url.QueryEscape(pub)),
-		fmt.Sprintf("identity/profiles/%s/profileView?decorationId=com.linkedin.voyager.dash.identity.profile.ProfileView-15", pub),
+	mid, _ := c.MemberID(ctx)
+
+	var attempts []string
+	if c.profilePathCache != "" {
+		attempts = append(attempts, c.profilePathCache)
 	}
-	var lastErr error
-	var lastBody []byte
-	for _, path := range candidates {
+	for _, v := range decorationVersions {
+		attempts = append(attempts, fmt.Sprintf(
+			"identity/profiles/%s/profileView?decorationId=com.linkedin.voyager.dash.identity.profile.ProfileView-%d", pub, v))
+	}
+	identities := []string{pub}
+	if mid != "" {
+		identities = append(identities, "urn:li:member:"+mid, mid)
+	}
+	for _, id := range identities {
+		attempts = append(attempts, "identity/dash/profiles?q=memberIdentity&memberIdentity="+url.QueryEscape(id))
+	}
+	if mid != "" {
+		for _, v := range []int{96, 105, 15, 23} {
+			attempts = append(attempts, fmt.Sprintf(
+				"identity/dash/profiles/%s?decorationId=com.linkedin.voyager.dash.identity.profile.FullProfileWithEntities-%d", mid, v))
+		}
+	}
+
+	var trace []string
+	for _, path := range attempts {
 		data, err := c.do(ctx, "GET", path, nil)
 		if err == nil {
+			c.profilePathCache = path // pin the working path
 			return string(data), nil
 		}
-		lastErr = err
-		lastBody = data
+		msg := err.Error()
+		if len(msg) > 110 {
+			msg = msg[:110]
+		}
+		trace = append(trace, msg)
+		if len(trace) > 6 {
+			trace = trace[len(trace)-6:]
+		}
 	}
-	if lastErr != nil && len(lastBody) > 0 {
-		return "", fmt.Errorf("%v (last body: %s)", lastErr, trunc(lastBody, 1000))
-	}
-	return "", lastErr
+	return "", fmt.Errorf(
+		"profile read failed after %d attempts (session itself is valid — /voyager/api/me works). "+
+			"Likely endpoint/decoration drift; recent attempts: %s",
+		len(attempts), strings.Join(trace, " | "))
 }
 
 // UpdateHeadline sets the profile headline.

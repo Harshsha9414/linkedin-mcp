@@ -33,13 +33,14 @@ const (
 type Client struct {
 	hc *http.Client
 
-	once       sync.Once
-	bootErr    error
-	csrf       string
-	profileID  string // plain member profile id (e.g. "1450768606")
-	publicID   string // public identifier / vanity slug
-	memberID   string // miniProfile entity id (ACoAA...), for dash queries
-	memberURN  string
+	once             sync.Once
+	bootErr          error
+	csrf             string
+	profileID        string // plain member profile id (e.g. "1450768606")
+	publicID         string // public identifier / vanity slug
+	memberID         string // miniProfile entity id (ACoAA...), for dash queries
+	memberURN        string
+	profilePathCache string // last known-good profile read path (probed)
 }
 
 // New creates a Voyager client for the given li_at cookie value.
@@ -233,6 +234,15 @@ func (c *Client) MemberURN(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return c.memberURN, nil
+}
+
+// MemberID returns the miniProfile entity id (ACoAA...) usable in dash
+// memberIdentity queries.
+func (c *Client) MemberID(ctx context.Context) (string, error) {
+	if err := c.ensureSession(ctx); err != nil {
+		return "", err
+	}
+	return c.memberID, nil
 }
 
 // SessionInfo reports current session details without erroring on stale state.
