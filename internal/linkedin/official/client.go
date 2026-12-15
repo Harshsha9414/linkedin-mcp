@@ -256,6 +256,37 @@ func (c *Client) InitializeImageUpload(ctx context.Context, memberURN string, fi
 	return uploadURL, imageURN, nil
 }
 
+// UploadImageBytes uploads raw image bytes and returns the image URN ready to
+// attach to a post.
+func (c *Client) UploadImageBytes(ctx context.Context, memberURN string, data []byte) (string, error) {
+	if len(data) == 0 {
+		return "", fmt.Errorf("image bytes are empty")
+	}
+	uploadURL, imageURN, err := c.InitializeImageUpload(ctx, memberURN, int64(len(data)))
+	if err != nil {
+		return "", err
+	}
+	contentType := http.DetectContentType(data)
+	if !strings.HasPrefix(contentType, "image/") {
+		contentType = "application/octet-stream"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, uploadURL, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", contentType)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("image PUT -> %d", resp.StatusCode)
+	}
+	return imageURN, nil
+}
+
 // UploadImage uploads an image from a local file path or http(s) URL and
 // returns the image URN ready to attach to a post.
 func (c *Client) UploadImage(ctx context.Context, memberURN, pathOrURL string) (string, error) {
@@ -293,33 +324,7 @@ func (c *Client) UploadImage(ctx context.Context, memberURN, pathOrURL string) (
 	if err != nil {
 		return "", fmt.Errorf("read image: %w", err)
 	}
-	if len(data) == 0 {
-		return "", fmt.Errorf("image file is empty")
-	}
-
-	uploadURL, imageURN, err := c.InitializeImageUpload(ctx, memberURN, int64(len(data)))
-	if err != nil {
-		return "", err
-	}
-	contentType := http.DetectContentType(data)
-	if !strings.HasPrefix(contentType, "image/") {
-		contentType = "application/octet-stream"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, uploadURL, bytes.NewReader(data))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", contentType)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("image PUT -> %d", resp.StatusCode)
-	}
-	return imageURN, nil
+	return c.UploadImageBytes(ctx, memberURN, data)
 }
 
 // ---- helpers ----

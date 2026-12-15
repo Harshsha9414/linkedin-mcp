@@ -3,8 +3,10 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -215,26 +217,47 @@ func registerPosts(s *mcp.Server, d *Deps) {
 	})
 
 	type uploadIn struct {
-		FilePath *string `json:"file_path,omitempty" jsonschema:"Local path of the image file (png/jpeg)."`
-		ImageURL *string `json:"image_url,omitempty" jsonschema:"OR an http(s) URL of the image. Provide exactly one of file_path / image_url."`
+		FilePath *string `json:"file_path,omitempty" jsonschema:"Local path of an image file on the SERVER machine (png/jpeg). Only works when the file physically exists where the server runs."`
+		ImageURL *string `json:"image_url,omitempty" jsonschema:"OR an http(s) URL of the image."`
+		FileB64  *string `json:"file_b64,omitempty" jsonschema:"OR base64-encoded image bytes — PREFERRED when the file is on the agent's own machine: read the file, base64-encode it, and pass it here. Works regardless of where the server runs."`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "upload_image",
-		Description: "Upload an image (local file or URL) to LinkedIn and return its image URN, which create_post accepts as image_urn.",
+		Description: "Upload an image to LinkedIn and return its image URN, which create_post accepts as image_urn. Provide exactly one source: file_b64 (base64 bytes — works from anywhere), image_url (public URL), or file_path (only if the file exists on the server machine).",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in uploadIn) (*mcp.CallToolResult, any, error) {
-		src := str(in.ImageURL)
-		if src == "" {
-			src = str(in.FilePath)
-		}
-		if src == "" {
-			return nil, nil, fmt.Errorf("provide image_url or file_path")
-		}
 		m, err := d.Official.GetMe(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := d.RL.Wait(ctx, "official"); err != nil {
 			return nil, nil, err
+		}
+		if b64 := str(in.FileB64); b64 != "" {
+			clean := strings.Map(func(r rune) rune {
+				if r == '\n' || r == '\r' || r == ' ' {
+					return -1
+				}
+				return r
+			}, b64)
+			data, err := base64.StdEncoding.DecodeString(clean)
+			if err != nil {
+				data, err = base64.RawStdEncoding.DecodeString(clean)
+			}
+			if err != nil {
+				return nil, nil, fmt.Errorf("file_b64 is not valid base64: %w", err)
+			}
+			urn, err := d.Official.UploadImageBytes(ctx, m.MemberURN(), data)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonOut(map[string]any{"image_urn": urn, "bytes": len(data)})
+		}
+		src := str(in.ImageURL)
+		if src == "" {
+			src = str(in.FilePath)
+		}
+		if src == "" {
+			return nil, nil, fmt.Errorf("provide one of: file_b64 (preferred), image_url, or file_path")
 		}
 		urn, err := d.Official.UploadImage(ctx, m.MemberURN(), src)
 		if err != nil {
