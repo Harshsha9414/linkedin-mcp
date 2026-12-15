@@ -78,8 +78,7 @@ func (s *draftStore) pop(id string) (*postDraft, error) {
 }
 
 // registerDraftTools adds the chunked post-draft tools.
-func registerDraftTools(s *mcp.Server, d *Deps) {
-	mcp.AddTool(s, &mcp.Tool{
+func registerDraftTools(s *mcp.Server, d *Deps) {	mcp.AddTool(s, &mcp.Tool{
 		Name:        "start_post_draft",
 		Description: "Start a chunked post: call this with the FIRST piece of your post text (keep each call under ~300 characters to avoid client-side truncation). Returns a draft_id to feed append_post_draft. Use when the post text is long or was ever truncated.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in struct {

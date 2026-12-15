@@ -23,6 +23,7 @@ type Deps struct {
 	Voyager  *voyager.Client
 	RL       *ratelimit.Limiter
 	Drafts   *draftStore
+	Images   *imageUploadStore
 }
 
 // NewServer builds the MCP server with all LinkedIn tools registered.
@@ -31,9 +32,13 @@ func NewServer(d *Deps) *mcp.Server {
 	if d.Drafts == nil {
 		d.Drafts = &draftStore{m: map[string]*postDraft{}}
 	}
+	if d.Images == nil {
+		d.Images = &imageUploadStore{m: map[string]*imageUpload{}}
+	}
 	registerDiagnostics(s, d)
 	registerPosts(s, d)
 	registerDraftTools(s, d)
+	registerImageUploadTools(s, d)
 	registerProfile(s, d)
 	registerSocial(s, d)
 	return s
