@@ -110,10 +110,11 @@ type Post struct {
 	Visibility   string `json:"visibility,omitempty"`
 }
 
-// CreatePost publishes a member post. imageURN optionally attaches a
-// previously uploaded image (from UploadImage). visibility is
-// "PUBLIC" (default) or "CONNECTIONS".
-func (c *Client) CreatePost(ctx context.Context, memberURN, text, imageURN, visibility string) (string, error) {
+// CreatePost publishes a member post. imageURNs may contain 1..20 image URNs
+// (from UploadImage); 1 image is attached as a single media object, 2+ as a
+// multi-image carousel-style array. visibility is "PUBLIC" (default) or
+// "CONNECTIONS".
+func (c *Client) CreatePost(ctx context.Context, memberURN, text string, imageURNs []string, visibility string) (string, error) {
 	if visibility == "" {
 		visibility = "PUBLIC"
 	}
@@ -129,9 +130,21 @@ func (c *Client) CreatePost(ctx context.Context, memberURN, text, imageURN, visi
 		"lifecycleState":              "PUBLISHED",
 		"isReshareDisabledByAuthor":   false,
 	}
-	if imageURN != "" {
+	switch len(imageURNs) {
+	case 0:
+		// text-only
+	case 1:
 		body["content"] = map[string]any{
-			"media": map[string]any{"id": imageURN},
+			"media": map[string]any{"id": imageURNs[0]},
+		}
+	default:
+		// Multi-image posts use the multiImage union member with an images array.
+		images := make([]any, 0, len(imageURNs))
+		for _, urn := range imageURNs {
+			images = append(images, map[string]any{"id": urn})
+		}
+		body["content"] = map[string]any{
+			"multiImage": map[string]any{"images": images},
 		}
 	}
 	data, hdr, err := c.do(ctx, http.MethodPost, baseVersioned+"/posts", body, nil)

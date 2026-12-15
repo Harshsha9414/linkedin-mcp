@@ -117,26 +117,34 @@ func registerDiagnostics(s *mcp.Server, d *Deps) {
 // registerPosts adds official-API posting tools.
 func registerPosts(s *mcp.Server, d *Deps) {
 	type createIn struct {
-		Text       string  `json:"text" jsonschema:"The full text of the post. LinkedIn auto-detects URLs and renders link previews."`
-		ImageURN   *string `json:"image_urn,omitempty" jsonschema:"Optional image URN from the upload_image tool, to attach an image."`
-		Visibility *string `json:"visibility,omitempty" jsonschema:"\"PUBLIC\" (default) or \"CONNECTIONS\" (followers-only)."`
+		Text       string   `json:"text" jsonschema:"The full text of the post. LinkedIn auto-detects URLs and renders link previews."`
+		ImageURN   *string  `json:"image_urn,omitempty" jsonschema:"Optional single image URN from the upload_image tool."`
+		ImageURNs  []string `json:"image_urns,omitempty" jsonschema:"OR a list of 2..20 image URNs (each from upload_image) for a multi-image post."`
+		Visibility *string  `json:"visibility,omitempty" jsonschema:"\"PUBLIC\" (default) or \"CONNECTIONS\" (followers-only)."`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_post",
-		Description: "Create (publish) a post on the authenticated member's LinkedIn feed, optionally with an attached image.",
+		Description: "Create (publish) a post on the authenticated member's LinkedIn feed. Attach one image with image_urn, a multi-image post (up to 20) with image_urns — upload each image first via upload_image.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, any, error) {
 		m, err := d.Official.GetMe(ctx)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot resolve identity (check LINKEDIN_ACCESS_TOKEN): %w", err)
 		}
+		urns := in.ImageURNs
+		if u := str(in.ImageURN); u != "" {
+			urns = append(urns, u)
+		}
+		if len(urns) > 20 {
+			return nil, nil, fmt.Errorf("LinkedIn allows at most 20 images per post (got %d)", len(urns))
+		}
 		if err := d.RL.Wait(ctx, "post"); err != nil {
 			return nil, nil, err
 		}
-		urn, err := d.Official.CreatePost(ctx, m.MemberURN(), in.Text, str(in.ImageURN), str(in.Visibility))
+		urn, err := d.Official.CreatePost(ctx, m.MemberURN(), in.Text, urns, str(in.Visibility))
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"post_urn": urn, "status": "published"})
+		return jsonOut(map[string]any{"post_urn": urn, "status": "published", "images": len(urns)})
 	})
 
 	type urnIn struct {
