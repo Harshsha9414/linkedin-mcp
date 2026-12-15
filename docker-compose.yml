@@ -8,6 +8,9 @@ services:
       # Loopback-bind: direct external access is forbidden; traffic must go
       # through the TLS reverse proxy (see deploy/ for Caddy and nginx configs).
       - "127.0.0.1:8000:8080"
+    volumes:
+      # Read-only host home so file_path in upload_image resolves host paths.
+      - ${HOME}:/host-home:ro
     environment:
       ADDR: 0.0.0.0:8080
       # Compose automatically substitutes these from the .env file in this
@@ -15,7 +18,7 @@ services:
       LINKEDIN_ACCESS_TOKEN: ${LINKEDIN_ACCESS_TOKEN:-}
       LINKEDIN_SESSION_COOKIE: ${LINKEDIN_SESSION_COOKIE:-}
       MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
-      LINKEDIN_VERSION: ${LINKEDIN_VERSION:-202501}
+      LINKEDIN_VERSION: ${LINKEDIN_VERSION:-202611}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s

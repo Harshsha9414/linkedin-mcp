@@ -44,7 +44,7 @@ func Load() *Config {
 		Addr:            getenv("ADDR", "127.0.0.1:8080"),
 		AccessToken:     strings.TrimSpace(os.Getenv("LINKEDIN_ACCESS_TOKEN")),
 		SessionCookie:   normalizeSessionCookie(os.Getenv("LINKEDIN_SESSION_COOKIE")),
-		LinkedInVersion: getenv("LINKEDIN_VERSION", "202501"),
+		LinkedInVersion: getenv("LINKEDIN_VERSION", "202611"),
 		BearerToken:     strings.TrimSpace(os.Getenv("MCP_BEARER_TOKEN")),
 	}
 	return c

@@ -158,14 +158,24 @@ func (c *Client) DeletePost(ctx context.Context, postURN string) error {
 	return err
 }
 
-// GetPosts lists the member's recent posts, newest first.
+// GetPosts lists the member's recent posts. NOTE: as of 2026-12 the
+// q=author finder is partner-scoped (partnerApiPostsExternal); self-serve
+// apps with w_member_social cannot list posts, so this surfaces a clear
+// error instead of a cryptic 403.
 func (c *Client) GetPosts(ctx context.Context, memberURN string, count int) ([]Post, error) {
 	if count <= 0 || count > 100 {
 		count = 20
 	}
-	url := fmt.Sprintf("%s/posts?author=%s&count=%d&sortBy=LAST_MODIFIED", baseVersioned, urlEncodeURN(memberURN), count)
+	url := fmt.Sprintf("%s/posts?q=author&author=%s&count=%d&sortBy=LAST_MODIFIED", baseVersioned, urlEncodeURN(memberURN), count)
 	data, _, err := c.do(ctx, http.MethodGet, url, nil, nil)
 	if err != nil {
+		if strings.Contains(err.Error(), "partnerApiPosts") {
+			return nil, fmt.Errorf(
+				"listing own posts via the official API now requires a LinkedIn partner scope " +
+					"(partnerApiPostsExternal) that self-serve apps do not have. " +
+					"create_post / delete_post / edit_post still work with a known URN; " +
+					"post listing must come from the session (Voyager) side instead")
+		}
 		return nil, err
 	}
 	var raw struct {
@@ -198,7 +208,9 @@ func (c *Client) GetPosts(ctx context.Context, memberURN string, count int) ([]P
 	return posts, nil
 }
 
-// GetPostComments returns the raw comments payload for a post.
+// GetPostComments returns the comments payload for a post. NOTE: partner-
+// scoped on the official API (partnerApiSocialActions); use the Voyager
+// get_comments tool instead.
 func (c *Client) GetPostComments(ctx context.Context, postURN string, count int) (string, error) {
 	if count <= 0 || count > 100 {
 		count = 20
@@ -206,19 +218,23 @@ func (c *Client) GetPostComments(ctx context.Context, postURN string, count int)
 	url := fmt.Sprintf("%s/socialActions/%s/comments?count=%d", baseVersioned, urlEncodeURN(postURN), count)
 	data, _, err := c.do(ctx, http.MethodGet, url, nil, nil)
 	if err != nil {
+		if strings.Contains(err.Error(), "partnerApiSocialActions") {
+			return "", fmt.Errorf(
+				"reading comments via the official API requires a partner scope " +
+					"(partnerApiSocialActions); use the session-side get_comments tool instead")
+		}
 		return "", err
 	}
 	return string(data), nil
 }
 
 // InitializeImageUpload registers an image upload with LinkedIn and returns
-// the presigned upload URL plus the image URN.
+// the presigned upload URL plus the image URN. Since API version 2026xx the
+// request carries ONLY the owner — fileSize/uploadType fields are rejected.
 func (c *Client) InitializeImageUpload(ctx context.Context, memberURN string, fileSize int64) (uploadURL, imageURN string, err error) {
 	body := map[string]any{
 		"initializeUploadRequest": map[string]any{
-			"fileSize":   fileSize,
-			"owner":      memberURN,
-			"uploadType": "IMAGE",
+			"owner": memberURN,
 		},
 	}
 	data, _, err := c.do(ctx, http.MethodPost, baseVersioned+"/images?action=initializeUpload", body, nil)
@@ -262,6 +278,13 @@ func (c *Client) UploadImage(ctx context.Context, memberURN, pathOrURL string) (
 		data, err = io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	default:
 		data, err = os.ReadFile(pathOrURL)
+		if err != nil && os.IsNotExist(err) {
+			// Docker deployment: the host filesystem is mounted read-only at
+			// /host-home; remap host paths (e.g. /Users/me/x.png) accordingly.
+			if alt := hostMountPath(pathOrURL); alt != pathOrURL {
+				data, err = os.ReadFile(alt)
+			}
+		}
 	}
 	if err != nil {
 		return "", fmt.Errorf("read image: %w", err)
@@ -298,7 +321,11 @@ func (c *Client) UploadImage(ctx context.Context, memberURN, pathOrURL string) (
 // ---- helpers ----
 
 func urlEncodeURN(urn string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(urn, "(", "%28"), ")", "%29")
+	// Rest.li path keys require full percent-encoding (e.g. urn%3Ali%3Ashare%3A...).
+	urn = strings.ReplaceAll(urn, ":", "%3A")
+	urn = strings.ReplaceAll(urn, "(", "%28")
+	urn = strings.ReplaceAll(urn, ")", "%29")
+	return urn
 }
 
 func truncate(b []byte, n int) string {
@@ -307,6 +334,16 @@ func truncate(b []byte, n int) string {
 		s = s[:n] + "..."
 	}
 	return s
+}
+
+// hostMountPath remaps a host filesystem path onto the /host-home read-only
+// mount used in the Docker deployment (/Users/<name>/... -> /host-home/...).
+func hostMountPath(p string) string {
+	parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 3)
+	if len(parts) == 3 && parts[0] == "Users" && parts[1] != "" {
+		return "/host-home/" + parts[2]
+	}
+	return p
 }
 
 // findString searches a decoded JSON object recursively for the first string
