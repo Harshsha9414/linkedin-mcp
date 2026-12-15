@@ -22,13 +22,18 @@ type Deps struct {
 	Official *official.Client
 	Voyager  *voyager.Client
 	RL       *ratelimit.Limiter
+	Drafts   *draftStore
 }
 
 // NewServer builds the MCP server with all LinkedIn tools registered.
 func NewServer(d *Deps) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "linkedin-mcp", Version: "0.1.0"}, nil)
+	if d.Drafts == nil {
+		d.Drafts = &draftStore{m: map[string]*postDraft{}}
+	}
 	registerDiagnostics(s, d)
 	registerPosts(s, d)
+	registerDraftTools(s, d)
 	registerProfile(s, d)
 	registerSocial(s, d)
 	return s
@@ -144,7 +149,7 @@ func registerPosts(s *mcp.Server, d *Deps) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"post_urn": urn, "status": "published", "images": len(urns)})
+		return jsonOut(map[string]any{"post_urn": urn, "status": "published", "images": len(urns), "received_chars": len(in.Text)})
 	})
 
 	type urnIn struct {
