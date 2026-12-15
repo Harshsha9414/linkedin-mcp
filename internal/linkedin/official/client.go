@@ -279,10 +279,14 @@ func (c *Client) UploadImage(ctx context.Context, memberURN, pathOrURL string) (
 	default:
 		data, err = os.ReadFile(pathOrURL)
 		if err != nil && os.IsNotExist(err) {
-			// Docker deployment: the host filesystem is mounted read-only at
-			// /host-home; remap host paths (e.g. /Users/me/x.png) accordingly.
-			if alt := hostMountPath(pathOrURL); alt != pathOrURL {
-				data, err = os.ReadFile(alt)
+			// Docker deployment: the host root filesystem is mounted read-only
+			// at /host, so any absolute host path resolves as /host/<path>
+			// (works for /Users/..., /home/..., /root/... alike).
+			for _, alt := range altHostPaths(pathOrURL) {
+				if d2, e2 := os.ReadFile(alt); e2 == nil {
+					data, err = d2, nil
+					break
+				}
 			}
 		}
 	}
@@ -336,14 +340,16 @@ func truncate(b []byte, n int) string {
 	return s
 }
 
-// hostMountPath remaps a host filesystem path onto the /host-home read-only
-// mount used in the Docker deployment (/Users/<name>/... -> /host-home/...).
-func hostMountPath(p string) string {
-	parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 3)
-	if len(parts) == 3 && parts[0] == "Users" && parts[1] != "" {
-		return "/host-home/" + parts[2]
+// altHostPaths returns candidate mount-relative paths for a host absolute
+// path. /host is the read-only mount of the host root; /host-home is the
+// legacy home-only mount kept for compatibility.
+func altHostPaths(p string) []string {
+	var out []string
+	out = append(out, "/host"+p)
+	if parts := strings.SplitN(strings.TrimPrefix(p, "/"), "/", 3); len(parts) == 3 && parts[0] == "Users" && parts[1] != "" {
+		out = append(out, "/host-home/"+parts[2])
 	}
-	return p
+	return out
 }
 
 // findString searches a decoded JSON object recursively for the first string

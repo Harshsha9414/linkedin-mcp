@@ -9,8 +9,9 @@ services:
       # through the TLS reverse proxy (see deploy/ for Caddy and nginx configs).
       - "127.0.0.1:8000:8080"
     volumes:
-      # Read-only host home so file_path in upload_image resolves host paths.
-      - ${HOME}:/host-home:ro
+      # Read-only host root so file_path in upload_image resolves ANY host
+      # path (/Users/..., /home/..., /root/... -> /host/<path>).
+      - /:/host:ro
     environment:
       ADDR: 0.0.0.0:8080
       # Compose automatically substitutes these from the .env file in this
