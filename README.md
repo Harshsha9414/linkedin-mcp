@@ -4,6 +4,7 @@
 [![Go](https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Model Context Protocol](https://img.shields.io/badge/MCP-compatible-purple)](https://modelcontextprotocol.io)
+[![M8ven Score](https://m8ven.ai/badge/mcp/harshsha9414-linkedin-mcp-kcyxzw?v=a59d865b97db5cd832c255d486b3ef3b)](https://m8ven.ai/mcp/harshsha9414-linkedin-mcp-kcyxzw?s=readme)
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives an AI agent **full control of a LinkedIn account** — posting, image uploads, post editing, profile editing (experience, education, projects, certifications, skills, headline, about), comments, reactions, connection invites, feed reading, post analytics and notifications.
 
